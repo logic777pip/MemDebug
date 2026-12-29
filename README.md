@@ -73,6 +73,72 @@ AI 工具：`remote_alloc`/`remote_free`/`inject_dll`/`inject_shellcode`/`create
 测试 DLL：`bin\SampleInjectDll.dll`（注入后弹窗）
 注意：调试器与目标需同架构（默认 x64），仅用于本机自有进程调试。
 
+## 本地接口（oakridge 专用，仅 127.0.0.1）
+
+MemDebug 启动后暴露一个**只绑定本机回环地址**的 HTTP 接口，供 oakridge 编排层
+下发「bluebox 捕获到的 payload → Sandboxie 沙箱内动态分析」任务。
+没有远程监听选项；来源必须是 127.0.0.1，且除 `/health` 外都要带 `X-Agent-Token`。
+
+配置：`%APPDATA%\MemDebug\agent_api.ini`（首次启动自动生成，含随机 token）
+
+```ini
+enabled=1
+port=8740
+token=<随机 48 位 hex；填到 oakridge 设置 → memdebug.token>
+sandboxie_start=            ; 留空 = 自动探测 C:\Program Files\Sandboxie-Plus\Start.exe 等
+box=BlueTeamDynamic
+timeout_s=60
+```
+
+### 端点
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/agent/v1/health` | 公开最小响应 |
+| GET | `/api/agent/v1/manifest` | 任务类型 + Sandboxie 是否可用 |
+| POST | `/api/agent/v1/dynamic/analyze` | 提交动态 payload 分析任务 |
+| GET | `/api/agent/v1/tasks` | 最近任务 |
+| GET | `/api/agent/v1/tasks/<task_id>` | 任务状态/结果 |
+| POST | `/api/agent/v1/tasks/<task_id>/cancel` | 取消（置 cancel 标志） |
+
+`POST /api/agent/v1/dynamic/analyze` 请求体：
+
+```json
+{
+  "task_id": "mem-0001", "kind": "dynamic_analyze",
+  "params": {
+    "payload_path": "D:/tran_mod/blue-team-agent/sandbox/vault/<case>/<file>",
+    "sha256": "<期望哈希，可空>",
+    "timeout_s": 60, "box": "BlueTeamDynamic", "wait": false
+  },
+  "scope_ref": "engagement-2026-Q3-001", "issued_by": "oakridge"
+}
+```
+
+返回 `202 {"ok":true,"task_id":"…","status":"running"}`（`wait:true` 时同步返回 200 + 结果）；
+之后用 `GET /tasks/<task_id>` 轮询。
+
+### 动态分析做了什么
+
+1. 校验样本存在并计算 SHA-256（与 `sha256` 期望值比对，写入 `sha256_match`）。
+2. 通过 Sandboxie `Start.exe /box:<box> "<payload>"` 在沙箱内启动样本。
+   **找不到 `Start.exe` 时直接返回 `status=blocked`，绝不在沙箱外执行样本（fail-closed）。**
+3. 分析窗口内轮询新出现的进程（Toolhelp32 快照对比基线），对每个新进程扫描私有提交内存里的
+   行为字符串指标（`http://`、`powershell`、`CreateRemoteThread`、`VirtualAllocEx`、
+   `CurrentVersion\Run`、`URLDownloadToFile`、`private_pe_image` 等），限制总读取量。
+4. 超时后尽力终止本次窗口内仍在运行的沙箱进程（`terminated_pids`），不碰其他进程。
+5. 结果：`status`（`done` / `timeout` / `cancelled` / `blocked` / `failed`）、`processes[]`、
+   `indicators[]`、`verdict`（`suspicious` / `no_indicators` / `no_child_process_observed`）。
+   沙箱网络隔离是否生效由 bluebox `sandbox/sandboxie.py` 的差分验证负责，
+   这里如实标注 `network_isolation_verified: false`。
+
+自检：
+
+```bat
+build.bat
+bin\MemDebugAgentApiTest.exe     :: 19 项：SHA-256 向量 / 401 / 400 / fail-closed / 轮询 / 取消
+```
+
 ## 许可证
 
 本项目基于 [MIT License](LICENSE) 开源。

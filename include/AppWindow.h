@@ -9,6 +9,7 @@
 #include "MemoryTypes.h"
 #include "AiAgent.h"
 #include "InjectHook.h"
+#include "LocalApi.h"
 #include <functional>
 
 class AppWindow : public IAiMemoryHost {
@@ -154,6 +155,7 @@ private:
     std::string aiPendingUser_;
     HANDLE aiThread_ = nullptr;
     bool aiBusy_ = false;
+    LocalApiServer agentApi_;
     CRITICAL_SECTION aiLock_{};
     std::function<std::string()> aiUiTask_;
     HANDLE aiUiDoneEvent_ = nullptr;

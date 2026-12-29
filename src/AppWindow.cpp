@@ -264,6 +264,17 @@ void AppWindow::OnCreate() {
     SetTimer(hwnd_, TIMER_REFRESH, 500, nullptr);
     SetTimer(hwnd_, TIMER_FREEZE, 100, nullptr);
     UpdateStatus(L"Ready. Select a local process for development debugging.");
+    // oakridge 本地接口（仅 127.0.0.1；配置在 %APPDATA%\MemDebug\agent_api.ini）
+    {
+        AgentApiConfig apiCfg;
+        apiCfg.Load();
+        if (apiCfg.enabled) {
+            std::string apiErr;
+            if (!agentApi_.Start(apiCfg, &apiErr) && !apiErr.empty()) {
+                // 接口启动失败不影响调试器本身；原因留给 manifest/日志排查
+            }
+        }
+    }
 }
 
 void AppWindow::CreateControls() {
@@ -741,6 +752,7 @@ void AppWindow::OnTimer(WPARAM timerId) {
 void AppWindow::OnDestroy() {
     KillTimer(hwnd_, TIMER_REFRESH);
     KillTimer(hwnd_, TIMER_FREEZE);
+    agentApi_.Stop();
     process_.Detach();
     PostQuitMessage(0);
 }
