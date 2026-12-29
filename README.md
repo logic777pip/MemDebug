@@ -107,7 +107,7 @@ timeout_s=60
 {
   "task_id": "mem-0001", "kind": "dynamic_analyze",
   "params": {
-    "payload_path": "D:/tran_mod/blue-team-agent/sandbox/vault/<case>/<file>",
+    "payload_path": "<bluebox>/sandbox/vault/<case>/<file>",
     "sha256": "<期望哈希，可空>",
     "timeout_s": 60, "box": "BlueTeamDynamic", "wait": false
   },
